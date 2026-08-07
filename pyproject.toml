@@ -1,37 +1,32 @@
 [project]
-name = "NCM-solver"
-version = "0.1.0"
+name = "ncm-solver"
+version = "0.1.1"
 description = ""
 readme = "README.md"
-requires-python = "==3.12"
+requires-python = ">=3.10"
 authors = [
     { name = "xiaocai", email = "xiaocai20110123@gmail.com" }
 ]
 dependencies = [
-    "flet",
+    "flet>=0.86.5",
+    "mutagen>=1.48.1",
     "pycryptodome",
-    "certifi",
-    "mutagen",
-    "pybind11>=3.0.4",
 ]
 
 [dependency-groups]
 dev = [
-    "flet-cli>=0.85.3",
-    "flet-desktop>=0.85.3",
-    "flet-web>=0.85.3",
+    "flet-cli>=0.86.5",
+    "flet-desktop>=0.86.5",
 ]
 
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+
 [tool.flet]
-desktop_flavor = "light"    # Change to "full" to use flet-audio and flet-video
 org = "com.mncat"
 product = "NCM Solver"
-company = "MNCAT"
+company = " MNCAT"
 copyright = "Copyright (C) 2023-2026 by MNCAT"
 
 [tool.flet.app]
 path = "src"
-
-[tool.flet.android]
-# 告诉 Chaquopy 需要编译这个原生模块
-native_modules = ["ncm_core"]

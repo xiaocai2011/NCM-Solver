@@ -1,7 +1,7 @@
 import flet as ft
 import asyncio
 import os
-from core import dump, embed_cover
+from core import *
 
 def main(page: ft.Page):
     page.title = "NCM Solver"
@@ -9,7 +9,7 @@ def main(page: ft.Page):
     page.padding = 0
     page.spacing = 0
     page.fonts = {
-        "custom": "./src/assets/font.ttf"
+        "custom": os.path.join(os.path.dirname(__file__), 'assets', 'font.ttf')
     }
     page.theme = ft.Theme(font_family='custom')
 
@@ -285,7 +285,7 @@ def main(page: ft.Page):
             for i, f in enumerate(files):
                 try:
                     # 用线程池执行 CPU 密集型操作，避免阻塞事件循环
-                    result = await asyncio.to_thread(dump, f.path)
+                    result = await asyncio.to_thread(dump_with_embedded_cover, f.path)
                     songs.append(result)
                     success_count += 1
                 except Exception as ex:
@@ -332,41 +332,13 @@ def main(page: ft.Page):
         title = get_song_title(song)
         ext = song.get("audio_format", "flac")
         try:
-            if page.platform or page.web in [ft.PagePlatform.ANDROID, ft.PagePlatform.IOS]:
-                await file_picker.save_file(
-                    file_name=f"{title}.{ext}",
-                    file_type=ft.FilePickerFileType.CUSTOM,
-                    allowed_extensions=[ext],
-                    src_bytes=embed_cover(
-                        song['audio_data'],
-                        song.get("cover_data"),
-                        ext,
-                        song.get("cover_format"),
-                    )
-                )
-            else:
-                path = await file_picker.save_file(
-                    file_name=f"{title}.{ext}",
-                    file_type=ft.FilePickerFileType.CUSTOM,
-                    allowed_extensions=[ext],
-                )
-                if path:
-                    # 先将封面嵌入音频数据
-                    audio_data = embed_cover(
-                        song["audio_data"],
-                        song.get("cover_data"),
-                        ext,
-                        song.get("cover_format"),
-                    )
-                    with open(path, "wb") as f:
-                        f.write(audio_data)
-                snackbar = ft.SnackBar(
-                    content=ft.Text(f"已保存: {title}"),
-                    bgcolor=ft.Colors.GREEN_700,
-                )
-                page.overlay.append(snackbar)
-                snackbar.open = True
-                page.update()
+            await file_picker.save_file(
+                file_name=f"{title}.{ext}",
+                file_type=ft.FilePickerFileType.CUSTOM,
+                allowed_extensions=[ext],
+                src_bytes=song['audio_data']
+            )
+            page.update()
         except Exception as ex:
             snackbar = ft.SnackBar(
                 content=ft.Text(f"保存失败: {str(ex)[:80]}"),
@@ -412,7 +384,7 @@ def main(page: ft.Page):
             refresh_list()
         except Exception as ex:
             snackbar = ft.SnackBar(
-                content=ft.Text(f"批量保存失败: {str(ex)[:80]}" if page.platform or page.web in [ft.PagePlatform.ANDROID, ft.PagePlatform.IOS] else "移动端暂不支持批量保存"),
+                content=ft.Text(f"批量保存失败: {str(ex)[:80]}" if page.platform in [ft.PagePlatform.ANDROID, ft.PagePlatform.IOS] else "移动端暂不支持批量保存"),
                 bgcolor=ft.Colors.RED_700,
             )
             page.overlay.append(snackbar)
