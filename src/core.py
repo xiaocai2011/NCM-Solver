@@ -3,123 +3,53 @@ import struct
 import base64
 import json
 import os
-import sys
-import platform
-import ctypes
 from Crypto.Cipher import AES
-
-
-# ============================================================
-#  C 加速库加载（加载失败自动回退纯 Python）
-# ============================================================
-_ncm_lib = None
-
-def _load_ncm_lib():
-    """尝试加载 C 加速库，失败返回 None"""
-    global _ncm_lib
-    if _ncm_lib is not None:
-        return _ncm_lib
-
-    lib_name = "ncm_core"
-
-    # Android 环境
-    if "ANDROID_ARGUMENT" in os.environ:
-        machine = platform.machine()
-        arch = "arm64-v8a" if machine == "aarch64" else "armeabi-v7a"
-        search_dirs = [
-            os.path.join(os.path.dirname(__file__), "libs", arch),
-            os.path.join(os.path.dirname(__file__), "assets", "libs", arch),
-            os.environ.get("P4A_NATIVE_LIB_DIR", ""),
-        ]
-        so_name = f"lib{lib_name}.so"
-    # 桌面环境
-    else:
-        search_dirs = [
-            os.path.dirname(__file__) or ".",
-            os.path.join(os.path.dirname(__file__) or ".", "assets", "libs"),
-        ]
-        if sys.platform == "win32":
-            so_name = f"{lib_name}.dll"
-        elif sys.platform == "darwin":
-            so_name = f"lib{lib_name}.dylib"
-        else:
-            so_name = f"lib{lib_name}.so"
-
-    for d in search_dirs:
-        if not d:
-            continue
-        path = os.path.join(d, so_name)
-        if os.path.exists(path):
-            try:
-                lib = ctypes.CDLL(path)
-                # 声明函数签名
-                lib.ncm_decrypt_chunk.argtypes = [
-                    ctypes.POINTER(ctypes.c_uint8),
-                    ctypes.c_int,
-                    ctypes.POINTER(ctypes.c_uint8),
-                ]
-                lib.ncm_decrypt_chunk.restype = None
-
-                lib.xor_bytes.argtypes = [
-                    ctypes.POINTER(ctypes.c_uint8),
-                    ctypes.c_int,
-                    ctypes.c_uint8,
-                ]
-                lib.xor_bytes.restype = None
-
-                _ncm_lib = lib
-                print(f"[ncm_fast] C 加速库已加载: {path}")
-                return lib
-            except OSError as e:
-                print(f"[ncm_fast] 加载失败: {e}")
-
-    print("[ncm_fast] 未找到 C 库，使用纯 Python 回退（速度较慢）")
-    return None
-
-
-# 模块加载时尝试一次
-_load_ncm_lib()
 
 
 # ============================================================
 #  纯 Python 回退实现
 # ============================================================
-def _py_decrypt_chunk(chunk: bytearray, key_box: bytearray):
-    """纯 Python 解密单个 chunk（回退用）"""
-    chunk_length = len(chunk)
-    for i in range(1, chunk_length + 1):
-        j = i & 0xff
-        chunk[i - 1] ^= key_box[(key_box[j] + key_box[(key_box[j] + j) & 0xff]) & 0xff]
+def _decrypt_chunk(chunk: bytearray, key_box: bytearray):
+    """纯 Python 解密单个 chunk（回退用）—— 用法不变"""
+    _xor_key_cache = {}
+    n = len(chunk)
+    if n == 0:
+        return
 
+    # ---------- 预计算 256 字节密钥流（同一 key_box 只算一次） ----------
+    kb_bytes = bytes(key_box)
+    xor_key = _xor_key_cache.get(kb_bytes)
+    if xor_key is None:
+        kb = kb_bytes
+        xor_key = bytes(
+            kb[(kb[j] + kb[(kb[j] + j) & 0xFF]) & 0xFF] for j in range(256)
+        )
+        _xor_key_cache[kb_bytes] = xor_key
 
-def _py_xor_bytes(data: bytearray, key: int):
+    # ---------- 批量 XOR ----------
+    if n <= 256:
+        # 小 chunk：避免 int 转换开销
+        chunk[:] = bytes(a ^ b for a, b in zip(chunk, xor_key[:n]))
+        return
+
+    # 大 chunk：C 层大整数 XOR
+    _from = int.from_bytes
+    _BLOCK = 65536  # 必须是 256 的倍数
+    for start in range(0, n, _BLOCK):
+        end = start + _BLOCK if start + _BLOCK < n else n
+        seg_len = end - start
+        q, r = divmod(seg_len, 256)
+        fk = xor_key * q + xor_key[:r]
+        chunk[start:end] = (
+            _from(chunk[start:end], 'big') ^ _from(fk, 'big')
+        ).to_bytes(seg_len, 'big')
+
+def _xor_bytes(data: bytearray, key: int):
     """纯 Python XOR（回退用）"""
     for i in range(len(data)):
         data[i] ^= key
 
 
-# ============================================================
-#  统一调用接口（自动选择 C 或 Python）
-# ============================================================
-def _decrypt_chunk(chunk: bytearray, key_box: bytearray):
-    lib = _ncm_lib
-    if lib is not None:
-        n = len(chunk)
-        c_chunk = (ctypes.c_uint8 * n).from_buffer(chunk)
-        c_kbox  = (ctypes.c_uint8 * 256).from_buffer(key_box)
-        lib.ncm_decrypt_chunk(c_chunk, n, c_kbox)
-    else:
-        _py_decrypt_chunk(chunk, key_box)
-
-
-def _xor_bytes(data: bytearray, key: int):
-    lib = _ncm_lib
-    if lib is not None:
-        n = len(data)
-        c_data = (ctypes.c_uint8 * n).from_buffer(data)
-        lib.xor_bytes(c_data, n, ctypes.c_uint8(key))
-    else:
-        _py_xor_bytes(data, key)
 
 
 # ============================================================
@@ -148,7 +78,7 @@ def dump(file_path):
     key_data = bytearray(key_data)
 
     # RC4 KSA（仅 256 次循环，不需要 C 加速）
-    key_box = bytearray(range(256))
+    key_box = bytearray(b'\x00\x01\x02\x03\x04\x05\x06\x07\x08\t\n\x0b\x0c\r\x0e\x0f\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1a\x1b\x1c\x1d\x1e\x1f !"#$%&\'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x7f\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8a\x8b\x8c\x8d\x8e\x8f\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9a\x9b\x9c\x9d\x9e\x9f\xa0\xa1\xa2\xa3\xa4\xa5\xa6\xa7\xa8\xa9\xaa\xab\xac\xad\xae\xaf\xb0\xb1\xb2\xb3\xb4\xb5\xb6\xb7\xb8\xb9\xba\xbb\xbc\xbd\xbe\xbf\xc0\xc1\xc2\xc3\xc4\xc5\xc6\xc7\xc8\xc9\xca\xcb\xcc\xcd\xce\xcf\xd0\xd1\xd2\xd3\xd4\xd5\xd6\xd7\xd8\xd9\xda\xdb\xdc\xdd\xde\xdf\xe0\xe1\xe2\xe3\xe4\xe5\xe6\xe7\xe8\xe9\xea\xeb\xec\xed\xee\xef\xf0\xf1\xf2\xf3\xf4\xf5\xf6\xf7\xf8\xf9\xfa\xfb\xfc\xfd\xfe\xff')
     c = 0
     last_byte = 0
     key_offset = 0
