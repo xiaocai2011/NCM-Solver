@@ -98,7 +98,7 @@ object Core {
             ) {
                 "非法的NCM文件头"
             }
-        } catch (e: IllegalArgumentException) {
+        } catch (e: Exception) {
             return null
         }
 

@@ -6,21 +6,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.dialogs.FileKitMode
@@ -39,6 +46,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import ncm_solver.shared.generated.resources.Res
+import ncm_solver.shared.generated.resources.font
+import org.jetbrains.compose.resources.Font
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -50,7 +60,17 @@ val SecondaryPurple = Color(0xFFB39DDB) // Deep Purple 200
 fun App(
     viewModel: UiViewModel = remember { UiViewModel() }
 ) {
-    MaterialTheme {
+    val customTypography = Typography(
+        bodyLarge = MaterialTheme.typography.bodyLarge.copy(
+            fontFamily = FontFamily(Font(
+                resource = Res.font.font
+            ))
+        )
+    )
+    MaterialTheme (
+        typography = customTypography
+    ) {
+        var showDialog by remember { mutableStateOf(false) }
         val listIsNotEmpty = viewModel.songs.isNotEmpty()
         val selectedCount = viewModel.songs.count { it.isSelected }
         val scope = rememberCoroutineScope()
@@ -88,6 +108,7 @@ fun App(
                                         coverBytes = result.coverData
                                     )
                                 } else {
+                                    showDialog = true
                                     continue
                                 }
                             )
@@ -277,6 +298,32 @@ fun App(
                             }
                         }
                     }
+                }
+                if (showDialog) {
+                    Dialog(
+                        onDismissRequest = { showDialog = false },
+                        content = {
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(200.dp)
+                                    .padding(16.dp),
+                                shape = RoundedCornerShape(16.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = null,
+                                )
+                                Text(
+                                    text = "不要往里面塞奇怪的东西QwQ",
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .wrapContentSize(Alignment.Center),
+                                    textAlign = TextAlign.Center,
+                                )
+                            }
+                        }
+                    )
                 }
             }
         }
