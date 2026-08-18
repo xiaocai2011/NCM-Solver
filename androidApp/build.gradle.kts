@@ -28,7 +28,7 @@ android {
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = 1
-        versionName = "1.2"
+        versionName = "1.3"
     }
     packaging {
         resources {
@@ -41,8 +41,8 @@ android {
             storePassword = "20110123"
             keyAlias = "ncmsolver"
             keyPassword = "20110123"
-            isV1SigningEnabled = true
-            isV2SigningEnabled = true
+            enableV1Signing = true
+            enableV2Signing = true
         }
     }
     buildTypes {

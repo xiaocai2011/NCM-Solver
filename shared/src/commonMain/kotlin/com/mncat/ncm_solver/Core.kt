@@ -40,7 +40,7 @@ data class NcmResult(
         var result = audioData.contentHashCode()
         result = 31 * result + audioFormat.hashCode()
         result = 31 * result + metaData.hashCode()
-        result = 31 * result + (coverData?.contentHashCode() ?: 0)
+        result = 31 * result + coverData.contentHashCode()
         result = 31 * result + coverFormat.hashCode()
         result = 31 * result + filename.hashCode()
         return result

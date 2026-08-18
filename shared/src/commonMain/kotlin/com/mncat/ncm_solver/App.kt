@@ -1,30 +1,21 @@
 package com.mncat.ncm_solver
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -38,23 +29,13 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import io.github.vinceglb.filekit.path
 import io.github.vinceglb.filekit.readBytes
 import io.github.vinceglb.filekit.write
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.flow.asFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.*
 import ncm_solver.shared.generated.resources.Res
 import ncm_solver.shared.generated.resources.font
 import org.jetbrains.compose.resources.Font
-import java.io.File
-import java.util.concurrent.atomic.AtomicInteger
 
 // 定义主题颜色（对应 Python 中的 DEEP_PURPLE）
 val MainPurple = Color(0xFF9575CD) // Deep Purple 300
-val SecondaryPurple = Color(0xFFB39DDB) // Deep Purple 200
 
 @Composable
 fun App(
@@ -218,7 +199,6 @@ fun App(
                 if (selectedCount == 0) {
                     FloatingActionButton(
                         onClick = {
-                            viewModel.isLoading = true
                             filePickerLauncher.launch()
                         },
                         containerColor = MainPurple,
@@ -313,6 +293,8 @@ fun App(
                                 Icon(
                                     imageVector = Icons.Default.Warning,
                                     contentDescription = null,
+                                    modifier = Modifier.align(Alignment.CenterHorizontally).padding(top = 32.dp).size(48.dp),
+                                    tint = MainPurple
                                 )
                                 Text(
                                     text = "不要往里面塞奇怪的东西QwQ",
@@ -320,6 +302,7 @@ fun App(
                                         .fillMaxSize()
                                         .wrapContentSize(Alignment.Center),
                                     textAlign = TextAlign.Center,
+                                    fontSize = 24.sp
                                 )
                             }
                         }
