@@ -19,6 +19,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
 import io.github.vinceglb.filekit.dialogs.FileKitMode
@@ -39,7 +41,7 @@ val MainPurple = Color(0xFF9575CD) // Deep Purple 300
 
 @Composable
 fun App(
-    viewModel: UiViewModel = remember { UiViewModel() }
+    viewModel: UiViewModel = viewModel()
 ) {
     val customTypography = Typography(
         bodyLarge = MaterialTheme.typography.bodyLarge.copy(
@@ -67,7 +69,7 @@ fun App(
                     viewModel.loaded = 0
                     viewModel.all = files.size
                     scope.launch {
-                        val results = files.chunked(4).flatMap { chunk ->
+                        val results = files.chunked(2).flatMap { chunk ->
                             chunk.map { file ->
                                 async(Dispatchers.Default) {
                                     val result = Core.dumpWithCover(file.readBytes())

@@ -20,9 +20,21 @@ compose.desktop {
         mainClass = "com.mncat.ncm_solver.MainKt"
 
         nativeDistributions {
-            targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
-            packageName = "com.mncat.ncm_solver"
-            packageVersion = "1.3.0"
+            // 指定打包格式为 Exe 或 Msi
+            targetFormats(TargetFormat.Exe, TargetFormat.Msi, TargetFormat.Deb)
+
+            // 设置软件基本信息
+            packageName = "NCM Solver"
+            packageVersion = "1.4.0"
+            description = "NCM Music Converter"
+            copyright = "© 2026 MNCAT. All rights reserved."
+            vendor = "MNCAT"
+
+            windows {
+                menu = true
+                shortcut = true
+                dirChooser = true
+            }
         }
     }
 }
