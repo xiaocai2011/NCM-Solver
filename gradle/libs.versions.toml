@@ -12,6 +12,8 @@ androidx-testExt = "1.3.0"
 composeMultiplatform = "1.11.1"
 filekit = "0.15.0"
 jaudiotagger = "3.0.1"
+jnaVersion = "5.19.1"
+jnaPlatformVersion = "5.19.1"
 junit = "4.13.2"
 kmpFilepicker = "1.0.1"
 kotlin = "2.4.10"
@@ -43,6 +45,8 @@ compose-components-resources = { module = "org.jetbrains.compose.components:comp
 compose-uiToolingPreview = { module = "org.jetbrains.compose.ui:ui-tooling-preview", version.ref = "composeMultiplatform" }
 kotlinx-coroutinesSwing = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-swing", version.ref = "kotlinx-coroutines" }
 kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-coroutines" }
+net-jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jnaPlatformVersion" }
+net-jna = { module = "net.java.dev.jna:jna", version.ref = "jnaVersion" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
 
 [plugins]

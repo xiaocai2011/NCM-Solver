@@ -52,6 +52,8 @@ kotlin {
             implementation(libs.filekit.dialogs)
             implementation(libs.filekit.dialogs.compose)
             implementation(libs.jaudiotagger)
+            implementation(libs.net.jna)
+            implementation(libs.net.jna.platform)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

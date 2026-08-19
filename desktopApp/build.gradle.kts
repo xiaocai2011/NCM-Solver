@@ -25,15 +25,21 @@ compose.desktop {
 
             // 设置软件基本信息
             packageName = "NCM Solver"
-            packageVersion = "1.4.0"
+            packageVersion = "1.5.0"
             description = "NCM Music Converter"
             copyright = "© 2026 MNCAT. All rights reserved."
             vendor = "MNCAT"
 
             windows {
+                iconFile.set(project.file("src/main/resources/icon.ico"))
                 menu = true
                 shortcut = true
                 dirChooser = true
+            }
+        }
+        buildTypes.release {
+            proguard {
+                configurationFiles.from(project.file("proguard-rules.pro"))
             }
         }
     }

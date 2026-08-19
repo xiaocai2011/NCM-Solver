@@ -8,7 +8,9 @@ fun main() = application {
     Window(
         onCloseRequest = ::exitApplication,
         title = "NCM Solver",
+        icon = painterResource("icon.ico"),
     ) {
-        App()
+        System.setProperty("jna.nosys", "true")
+        App(UiViewModel())
     }
 }
