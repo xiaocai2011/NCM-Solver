@@ -3,9 +3,11 @@ package com.mncat.ncm_solver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import java.io.File
+import java.io.FileNotFoundException
 
 data class SongUiState(
     val id: String,                 // 唯一ID（可用文件路径或 UUID）
@@ -48,7 +50,15 @@ data class SongUiState(
     }
 }
 
+object Page {
+    const val HOME = "home"
+    const val SETTINGS = "settings"
+}
+
 class UiViewModel: ViewModel() {
+    var settings by mutableStateOf(getSettings())
+    var threadCount by mutableIntStateOf(settings.threadCount)
+
     val songs = mutableStateListOf<SongUiState>()
 
     // 是否正在解码中
@@ -56,6 +66,8 @@ class UiViewModel: ViewModel() {
 
     var loaded by mutableIntStateOf(0)
     var all = 0
+    var page by mutableStateOf(Page.HOME)
+    var settingsIsUnsaved by mutableStateOf(false)
 
     fun toggleSelect(id: String) {
         val index = songs.indexOfFirst { it.id == id }

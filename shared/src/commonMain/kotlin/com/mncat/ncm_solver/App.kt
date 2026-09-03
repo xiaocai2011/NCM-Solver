@@ -1,20 +1,17 @@
 package com.mncat.ncm_solver
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -29,20 +26,30 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import kotlinx.coroutines.*
 import ncm_solver.shared.generated.resources.Res
-import ncm_solver.shared.generated.resources.font
+import ncm_solver.shared.generated.resources.font_kawaii
 import org.jetbrains.compose.resources.Font
 
-// 定义主题颜色（对应 Python 中的 DEEP_PURPLE）
 val MainPurple = Color(0xFF9575CD) // Deep Purple 300
 
 @Composable
 fun App(
     viewModel: UiViewModel = viewModel()
 ) {
+    if (viewModel.page == Page.HOME) {
+        Home(viewModel)
+    } else if (viewModel.page == Page.SETTINGS) {
+        Settings(viewModel)
+    }
+}
+
+@Composable
+fun Home(
+    viewModel: UiViewModel
+) {
     val customTypography = Typography(
         bodyLarge = MaterialTheme.typography.bodyLarge.copy(
             fontFamily = FontFamily(Font(
-                resource = Res.font.font
+                resource = Res.font.font_kawaii
             ))
         )
     )
@@ -50,7 +57,6 @@ fun App(
         typography = customTypography
     ) {
         var showDialog by remember { mutableStateOf(false) }
-        val listIsNotEmpty = viewModel.songs.isNotEmpty()
         val selectedCount = viewModel.songs.count { it.isSelected }
         val scope = rememberCoroutineScope()
         val pendingSong = remember { mutableListOf<SongUiState>() }
@@ -65,7 +71,7 @@ fun App(
                     viewModel.loaded = 0
                     viewModel.all = files.size
                     scope.launch {
-                        val results = files.chunked(4).flatMap { chunk ->
+                        val results = files.chunked(viewModel.threadCount).flatMap { chunk ->
                             chunk.map { file ->
                                 async(Dispatchers.IO) {
                                     val inputStream = file.toInputStream()
@@ -138,66 +144,7 @@ fun App(
 
         Scaffold(
             topBar = {
-                Surface(
-                    color = MainPurple,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding() // 避开手机顶部状态栏
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        // 音符图标
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(28.dp)
-                        )
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        // 标题 "NCM Solver"
-                        Text(
-                            text = "NCM Solver",
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        // 右侧总数量标签（例如："3 首"）
-                        if (listIsNotEmpty) {
-                            Checkbox(
-                                checked = viewModel.songs.all { it.isSelected },
-                                modifier = Modifier.padding(vertical = 0.dp).size(16.dp).offset((-16).dp),
-                                onCheckedChange = {
-                                    // 如果当前是全选状态，则全部取消；否则（部分选中或全未选中），则全部选中。
-                                    val isAllSelected = viewModel.songs.all { it.isSelected }
-                                    val targetState = !isAllSelected
-
-                                    for (index in viewModel.songs.indices) {
-                                        // 使用 copy() 创建新对象并替换原有对象，这会触发 Compose 重组
-                                        viewModel.songs[index] = viewModel.songs[index].copy(isSelected = targetState)
-                                    }
-                                }
-                            )
-
-                            Surface(
-                                color = Color.White.copy(alpha = 0.2f),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    text = "${viewModel.songs.size} 首",
-                                    fontSize = 13.sp,
-                                    color = Color.White,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+                TopBar(viewModel)
             },
             // 2. 右下角悬浮按钮（仅在未选择任何歌曲时显示）
             floatingActionButton = {
@@ -236,7 +183,7 @@ fun App(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (!listIsNotEmpty) {
+                if (viewModel.songs.isEmpty()) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier.fillMaxSize()
@@ -250,9 +197,9 @@ fun App(
                     }
                 } else {
                     Column(
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 8.dp)
                     ) {
-                        LazyColumn {
+                        LazyVerticalGrid(columns = GridCells.Adaptive(400.dp)) {
                             items(viewModel.songs.size) {
                                 index ->
                                 SongCard(
@@ -278,7 +225,7 @@ fun App(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.padding(16.dp, 8.dp)
+                                    modifier = Modifier.padding(8.dp, 8.dp)
                                 )
                             }
                         }

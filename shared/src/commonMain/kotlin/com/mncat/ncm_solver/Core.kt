@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import javax.crypto.Cipher
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.audio.flac.metadatablock.MetadataBlockDataPicture
+import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.images.StandardArtwork
 import org.jaudiotagger.tag.reference.PictureTypes
 import java.io.File
@@ -235,11 +236,29 @@ object Core {
         }
     }
 
+    fun embedMetaData(audioTempFile: File, metaData: MetaData): File {
+        try {
+            val audio = AudioFileIO.read(audioTempFile)
+            val tag = audio.tag ?: audio.createDefaultTag()
+
+            tag.setField(FieldKey.TITLE, metaData.musicName)
+            tag.setField(FieldKey.ARTIST, artistsToString(metaData.artist))
+            tag.setField(FieldKey.ALBUM, metaData.album)
+
+            AudioFileIO.write(audio)
+            return audioTempFile
+        } catch (e: Exception) {
+            e.printStackTrace()
+            return audioTempFile
+        }
+    }
+
     fun dumpWithCover(fileInputStream: InputStream, threadId: Int): NcmResult? {
         val ncmResult = dump(fileInputStream, threadId) ?: return null
         val audioData = embedCover(ncmResult.audioData, ncmResult.coverData)
+
         return NcmResult(
-            audioData = audioData,
+            audioData = embedMetaData(audioData, ncmResult.metaData),
             audioFormat = ncmResult.audioFormat,
             metaData = ncmResult.metaData,
             coverData = ncmResult.coverData,
