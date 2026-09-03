@@ -6,14 +6,14 @@ import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.audio.flac.metadatablock.MetadataBlockDataPicture
 import org.jaudiotagger.tag.images.StandardArtwork
 import org.jaudiotagger.tag.reference.PictureTypes
-import java.io.ByteArrayOutputStream
 import java.io.File
 import javax.crypto.spec.SecretKeySpec
 import kotlin.io.encoding.Base64
 import org.jaudiotagger.tag.flac.FlacTag
+import java.io.InputStream
 
 data class NcmResult(
-    val audioData: ByteArray,
+    val audioData: File,
     val audioFormat: String,
     val metaData: MetaData,
     val coverData: ByteArray,
@@ -26,7 +26,7 @@ data class NcmResult(
 
         other as NcmResult
 
-        if (!audioData.contentEquals(other.audioData)) return false
+        if (audioData != other.audioData) return false
         if (audioFormat != other.audioFormat) return false
         if (metaData != other.metaData) return false
         if (!coverData.contentEquals(other.coverData)) return false
@@ -37,7 +37,7 @@ data class NcmResult(
     }
 
     override fun hashCode(): Int {
-        var result = audioData.contentHashCode()
+        var result = audioData.hashCode()
         result = 31 * result + audioFormat.hashCode()
         result = 31 * result + metaData.hashCode()
         result = 31 * result + coverData.contentHashCode()
@@ -71,11 +71,11 @@ object Core {
         }
     }
 
-    private fun ByteArray.readIntLe(offset: Int): Int {
-        return (this[offset].toInt() and 0xFF) or
-                ((this[offset + 1].toInt() and 0xFF) shl 8) or
-                ((this[offset + 2].toInt() and 0xFF) shl 16) or
-                ((this[offset + 3].toInt() and 0xFF) shl 24)
+    private fun InputStream.readIntLe(): Int {
+        return (this.readNBytesCompat(1)[0].toInt() and 0xFF) or
+                ((this.readNBytesCompat(1)[0].toInt() and 0xFF) shl 8) or
+                ((this.readNBytesCompat(1)[0].toInt() and 0xFF) shl 16) or
+                ((this.readNBytesCompat(1)[0].toInt() and 0xFF) shl 24)
     }
 
     private fun ByteArray.startsWith(prefix: ByteArray): Boolean {
@@ -85,11 +85,21 @@ object Core {
     private val PNG_HEADER = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())
     private val GIF_HEADER = "GIF8".toByteArray(Charsets.US_ASCII)
 
+    fun InputStream.readNBytesCompat(n: Int): ByteArray {
+        val buffer = ByteArray(n)
+        var totalRead = 0
+        while (totalRead < n) {
+            val read = this.read(buffer, totalRead, n - totalRead)
+            if (read == -1) break // 读到流末尾
+            totalRead += read
+        }
+        // 如果实际读到的字节数少于 n，裁剪数组
+        return if (totalRead == n) buffer else buffer.copyOf(totalRead)
+    }
+
     @Suppress("GetInstance")
-    fun dump(fileBytes: ByteArray): NcmResult? {
-        var offset = 0
-        val header = fileBytes.copyOfRange(offset, offset + 8)
-        offset += 8
+    fun dump(fileInputStream: InputStream, threadId: Int): NcmResult? {
+        val header = fileInputStream.readNBytesCompat(8)
         try {
             check(
                 header.contentEquals(
@@ -98,15 +108,13 @@ object Core {
             ) {
                 "非法的NCM文件头"
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             return null
         }
 
-        offset += 2
-        val rawKeyLength = fileBytes.readIntLe(offset)
-        offset += 4
-        val rawKeyData = fileBytes.copyOfRange(offset, offset + rawKeyLength)
-        offset += rawKeyLength
+        fileInputStream.skip(2)
+        val rawKeyLength = fileInputStream.readIntLe()
+        val rawKeyData = fileInputStream.readNBytesCompat(rawKeyLength)
 
         xorBytes(rawKeyData, 0x64)
 
@@ -133,10 +141,8 @@ object Core {
             lastByte = c
         }
 
-        val metaLength = fileBytes.readIntLe(offset)
-        offset += 4
-        val metaData = fileBytes.copyOfRange(offset, offset + metaLength)
-        offset += metaLength
+        val metaLength = fileInputStream.readIntLe()
+        val metaData = fileInputStream.readNBytesCompat(metaLength)
 
         xorBytes(metaData, 0x63)
 
@@ -151,19 +157,17 @@ object Core {
         }
         val jsonMetaData: MetaData = json.decodeFromString(jsonString)
 
-        offset += 9
-        val imageSize = fileBytes.readIntLe(offset)
-        offset += 4
-        val imageData = fileBytes.copyOfRange(offset, offset + imageSize)
-        offset += imageSize
+        fileInputStream.skip(9)
+        val imageSize = fileInputStream.readIntLe()
+        val imageData = fileInputStream.readNBytesCompat(imageSize)
 
-        val audioData = ByteArrayOutputStream()
-        while (offset < fileBytes.size) {
-            val length = minOf(0x8000, fileBytes.size - offset)
-            val chunk: ByteArray = fileBytes.copyOfRange(offset, offset + length)
-            offset += length
+        val tempFile = File.createTempFile("ncm_${threadId}", ".${jsonMetaData.format.lowercase()}")
+        val audioData = tempFile.outputStream()
+        while (true) {
+            val chunk = fileInputStream.readNBytesCompat(0x8000)
             decryptChunk(chunk, keyBox)
             audioData.write(chunk)
+            if (chunk.size < 0x8000) break
         }
 
         val imgExt = when {
@@ -173,7 +177,7 @@ object Core {
         }
 
         return NcmResult(
-            audioData = audioData.toByteArray(),
+            audioData = tempFile,
             audioFormat = jsonMetaData.format,
             metaData = jsonMetaData,
             coverData = imageData,
@@ -182,12 +186,11 @@ object Core {
         )
     }
 
-    fun embedCover(songBytes: ByteArray, coverData: ByteArray, audioFormat: String): ByteArray {
+    fun embedCover(audioTempFile: File, coverData: ByteArray): File {
         if (coverData.isEmpty()) {
-            return songBytes
+            return audioTempFile
         }
 
-        var tempAudio: File? = null
         try {
             // 1. 判断图片 MIME 类型 (PNG / JPEG)
             val mimeType = if (coverData.size >= 4 &&
@@ -201,11 +204,7 @@ object Core {
                 "image/jpeg"
             }
 
-            // 2. 写入音频临时文件
-            tempAudio = File.createTempFile("audio_in_", ".$audioFormat")
-            tempAudio.writeBytes(songBytes)
-
-            val audio = AudioFileIO.read(tempAudio)
+            val audio = AudioFileIO.read(audioTempFile)
             val tag = audio.tag ?: audio.createDefaultTag()
 
             // 3. 区分 FLAC 与其他格式 (MP3 等)，避开 ImageIO 解析图片宽高
@@ -229,19 +228,16 @@ object Core {
 
             // 4. 写入并返回新字节
             AudioFileIO.write(audio)
-            return tempAudio.readBytes()
+            return audioTempFile
         } catch (e: Exception) {
             e.printStackTrace()
-            return songBytes
-        } finally {
-            // 5. 顺手清理临时文件（避免手机存储空间泄露）
-            tempAudio?.delete()
+            return audioTempFile
         }
     }
 
-    fun dumpWithCover(fileBytes: ByteArray): NcmResult? {
-        val ncmResult = dump(fileBytes) ?: return null
-        val audioData = embedCover(ncmResult.audioData, ncmResult.coverData, ncmResult.audioFormat)
+    fun dumpWithCover(fileInputStream: InputStream, threadId: Int): NcmResult? {
+        val ncmResult = dump(fileInputStream, threadId) ?: return null
+        val audioData = embedCover(ncmResult.audioData, ncmResult.coverData)
         return NcmResult(
             audioData = audioData,
             audioFormat = ncmResult.audioFormat,

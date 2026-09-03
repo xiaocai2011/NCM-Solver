@@ -20,8 +20,11 @@ kotlin = "2.4.10"
 kotlinx-coroutines = "1.11.0"
 material3 = "1.11.0-alpha07"
 okio = "3.17.0"
+documentfile = "1.1.0"
 
 [libraries]
+filekit-core = { module = "io.github.vinceglb:filekit-core" }
+filekitcore = { module = "io.github.vinceglb:filekit-core", version.ref = "filekit" }
 filekit-dialogs = { module = "io.github.vinceglb:filekit-dialogs", version.ref = "filekit" }
 filekit-dialogs-compose = { module = "io.github.vinceglb:filekit-dialogs-compose", version.ref = "filekit" }
 jaudiotagger = { module = "net.jthink:jaudiotagger", version.ref = "jaudiotagger" }
@@ -48,6 +51,7 @@ kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serializa
 net-jna-platform = { module = "net.java.dev.jna:jna-platform", version.ref = "jnaPlatformVersion" }
 net-jna = { module = "net.java.dev.jna:jna", version.ref = "jnaVersion" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
+androidx-documentfile = { group = "androidx.documentfile", name = "documentfile", version.ref = "documentfile" }
 
 [plugins]
 androidApplication = { id = "com.android.application", version.ref = "agp" }

@@ -3,11 +3,9 @@ package com.mncat.ncm_solver
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
-import java.util.concurrent.atomic.AtomicInteger
+import java.io.File
 
 data class SongUiState(
     val id: String,                 // 唯一ID（可用文件路径或 UUID）
@@ -15,7 +13,7 @@ data class SongUiState(
     val artist: String,             // 歌手
     val format: String,             // "MP3" 或 "FLAC"
     val sizeStr: String,            // 大小，如 "32.5 MB"
-    val audioBytes: ByteArray,      // 音频数据
+    val audioTempFile: File,      // 音频数据
     val coverBytes: ByteArray, // 封面图片数据
     var isSelected: Boolean = false // 是否被勾选
 ) {
@@ -31,7 +29,7 @@ data class SongUiState(
         if (artist != other.artist) return false
         if (format != other.format) return false
         if (sizeStr != other.sizeStr) return false
-        if (!audioBytes.contentEquals(other.audioBytes)) return false
+        if (audioTempFile != other.audioTempFile) return false
         if (!coverBytes.contentEquals(other.coverBytes)) return false
 
         return true
@@ -44,8 +42,8 @@ data class SongUiState(
         result = 31 * result + artist.hashCode()
         result = 31 * result + format.hashCode()
         result = 31 * result + sizeStr.hashCode()
-        result = 31 * result + audioBytes.contentHashCode()
-        result = 31 * result + (coverBytes?.contentHashCode() ?: 0)
+        result = 31 * result + audioTempFile.hashCode()
+        result = 31 * result + coverBytes.contentHashCode()
         return result
     }
 }

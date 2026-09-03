@@ -25,8 +25,8 @@ compose.desktop {
 
             // 设置软件基本信息
             packageName = "NCM Solver"
-            packageVersion = "1.5.0"
-            description = "NCM Music Converter"
+            packageVersion = "2.0.0"
+            description = "NCM 文件解密器"
             copyright = "© 2026 MNCAT. All rights reserved."
             vendor = "MNCAT"
 

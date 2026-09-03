@@ -19,7 +19,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
@@ -28,9 +27,6 @@ import io.github.vinceglb.filekit.dialogs.FileKitType
 import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
-import io.github.vinceglb.filekit.path
-import io.github.vinceglb.filekit.readBytes
-import io.github.vinceglb.filekit.write
 import kotlinx.coroutines.*
 import ncm_solver.shared.generated.resources.Res
 import ncm_solver.shared.generated.resources.font
@@ -59,7 +55,7 @@ fun App(
         val scope = rememberCoroutineScope()
         val pendingSong = remember { mutableListOf<SongUiState>() }
         val filePickerLauncher = rememberFilePickerLauncher(
-            mode = FileKitMode.Multiple(50),
+            mode = FileKitMode.Multiple(),
             type = FileKitType.File(extension = "ncm"),
             onResult = {
                 files ->
@@ -69,11 +65,16 @@ fun App(
                     viewModel.loaded = 0
                     viewModel.all = files.size
                     scope.launch {
-                        val results = files.chunked(2).flatMap { chunk ->
+                        val results = files.chunked(4).flatMap { chunk ->
                             chunk.map { file ->
-                                async(Dispatchers.Default) {
-                                    val result = Core.dumpWithCover(file.readBytes())
-                                    viewModel.loaded += 1
+                                async(Dispatchers.IO) {
+                                    val inputStream = file.toInputStream()
+                                    var result: NcmResult? = null
+                                    if (inputStream != null) {
+                                        result = Core.dumpWithCover(inputStream, viewModel.loaded)
+//                                        val result = Core.dumpWithCover(file.readBytes())
+                                        viewModel.loaded += 1
+                                    }
                                     result
                                 }
                             }.awaitAll()
@@ -86,8 +87,8 @@ fun App(
                                         title = result.metaData.musicName,
                                         artist = artistsToString(result.metaData.artist),
                                         format = result.audioFormat,
-                                        sizeStr = showSize(result.audioData.size),
-                                        audioBytes = result.audioData,
+                                        sizeStr = showSize(result.audioData.length()),
+                                        audioTempFile = result.audioData,
                                         coverBytes = result.coverData
                                     )
                                 } else {
@@ -106,9 +107,11 @@ fun App(
             dialogSettings = FileKitDialogSettings.createDefault(),
             onResult = {
                 file ->
-                val platformFile = file?.path?.let { PlatformFile(path = it) }
-                scope.launch {
-                    platformFile?.write(pendingSong[0].audioBytes)
+                file?.let {
+                    copyFile(
+                        src = pendingSong[0].audioTempFile,
+                        dst = it
+                    )
                 }
             }
         )
@@ -125,7 +128,7 @@ fun App(
                                 )
                                 // ✅ 使用 PlatformFile(parent, childName) 构造子文件
                                 val targetFile = directory?.let { PlatformFile(it, fileName) }
-                                targetFile?.write(songUiState.audioBytes)
+                                targetFile?.let { copyFile(songUiState.audioTempFile, it) }
                             }
                         }
                     }

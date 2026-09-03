@@ -36,6 +36,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
+            implementation(libs.androidx.documentfile)
         }
         commonMain.dependencies {
             implementation(libs.compose.runtime)
@@ -51,6 +52,7 @@ kotlin {
             implementation(libs.okio)
             implementation(libs.filekit.dialogs)
             implementation(libs.filekit.dialogs.compose)
+            implementation(libs.filekit.core)
             implementation(libs.jaudiotagger)
             implementation(libs.net.jna)
             implementation(libs.net.jna.platform)
