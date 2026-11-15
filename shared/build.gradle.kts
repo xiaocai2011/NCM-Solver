@@ -54,6 +54,9 @@ kotlin {
             implementation(libs.filekit.dialogs.compose)
             implementation(libs.filekit.core)
             implementation(libs.jaudiotagger)
+        }
+        jvmMain.dependencies {
+            // JNA 仅 FileKit 桌面端弹窗使用，放在 Android 的 classpath 里只会增大 APK
             implementation(libs.net.jna)
             implementation(libs.net.jna.platform)
         }
@@ -61,6 +64,11 @@ kotlin {
             implementation(libs.kotlin.test)
         }
     }
+}
+
+compose.resources {
+    // 让 desktopApp 也能使用共享模块中生成的 Res / 图片资源
+    publicResClass = true
 }
 
 dependencies {

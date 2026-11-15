@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
@@ -10,6 +11,37 @@ kotlin {
         jvmTarget = JvmTarget.JVM_11
     }
 }
+
+// 签名信息不再硬编码在构建脚本中：优先读取 keystore.properties（已被 .gitignore 忽略），
+// 其次读取环境变量，方便本地和 CI 使用；都没有时回退到 debug 签名，
+// 保证 release 构建不会因为缺少密钥库而直接失败。
+val keystoreProperties = Properties().apply {
+    val file = rootProject.file("keystore.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun signingValue(envName: String, propertyName: String): String? =
+    System.getenv(envName) ?: keystoreProperties.getProperty(propertyName)
+
+val releaseStoreFile = signingValue("NCM_KEYSTORE", "storeFile")?.let { rootProject.file(it) }
+val releaseStorePassword = signingValue("NCM_STORE_PASSWORD", "storePassword")
+val releaseKeyAlias = signingValue("NCM_KEY_ALIAS", "keyAlias")
+val releaseKeyPassword = signingValue("NCM_KEY_PASSWORD", "keyPassword")
+
+val hasReleaseSigning = releaseStoreFile?.exists() == true &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+
+if (!hasReleaseSigning) {
+    logger.warn(
+        "未找到可用的 release 签名配置（keystore.properties 或 NCM_* 环境变量），" +
+                "release 构建将使用 debug 签名，产物不能用于正式发布。"
+    )
+}
+
 dependencies {
     implementation(project(":shared"))
 
@@ -36,13 +68,15 @@ android {
         }
     }
     signingConfigs {
-        create("release") {
-            storeFile = file("../NCM-Solver.jks")
-            storePassword = "20110123"
-            keyAlias = "ncmsolver"
-            keyPassword = "20110123"
-            enableV1Signing = true
-            enableV2Signing = true
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+            }
         }
     }
     buildTypes {
@@ -52,7 +86,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                // 没有正式签名时回退到 debug 签名，保证 assembleRelease 仍可成功执行
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {

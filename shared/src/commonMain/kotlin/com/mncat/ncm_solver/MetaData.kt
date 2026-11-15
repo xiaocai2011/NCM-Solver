@@ -46,12 +46,6 @@ data class MetaData(
 )
 
 fun artistsToString(artists: List<List<String>>): String {
-    var result = ""
-    for (artist in artists) {
-        result += artist[0]
-        if (artist != artists[artists.size - 1]) {
-            result += ", "
-        }
-    }
-    return result
+    // 用 index 拼接，避免空列表越界；同时兼容同名歌手（不能用元素值判断是否为最后一个）
+    return artists.mapNotNull { it.firstOrNull() }.joinToString(", ")
 }

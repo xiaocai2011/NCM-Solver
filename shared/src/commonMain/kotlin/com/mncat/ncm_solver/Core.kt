@@ -11,6 +11,7 @@ import java.io.File
 import javax.crypto.spec.SecretKeySpec
 import kotlin.io.encoding.Base64
 import org.jaudiotagger.tag.flac.FlacTag
+import java.io.BufferedOutputStream
 import java.io.InputStream
 
 data class NcmResult(
@@ -52,17 +53,27 @@ object Core {
     private val CORE_KEY = "687A4852416D736F356B496E62617857".hexToByteArray()
     private val META_KEY = "2331346C6A6B5F215C5D2630553C2728".hexToByteArray()
 
-    private fun decryptChunk(chunk: ByteArray, keyBox: ByteArray) {
-        for (i in 1..chunk.size) {
-            val j = i and 0xFF
-
+    /**
+     * NCM 的 XOR 密钥流每 256 字节重复一次，且每个 0x8000 块都从头开始。
+     * 预先把 256 字节密钥流算好，逐字节解密时只做一次查表和 XOR，
+     * 避免原来每字节 4 次查表 + 位运算（大文件下差异明显）。
+     */
+    private fun buildKeyStream(keyBox: ByteArray): IntArray {
+        val stream = IntArray(256)
+        for (idx in 0..255) {
+            val j = (idx + 1) and 0xFF
             val kbJ = keyBox[j].toInt() and 0xFF
             val innerIdx = (kbJ + j) and 0xFF
             val innerVal = keyBox[innerIdx].toInt() and 0xFF
             val finalIdx = (kbJ + innerVal) and 0xFF
+            stream[idx] = keyBox[finalIdx].toInt() and 0xFF
+        }
+        return stream
+    }
 
-            // 异或运算并回写
-            chunk[i - 1] = (chunk[i - 1].toInt() xor keyBox[finalIdx].toInt()).toByte()
+    private fun decryptChunk(chunk: ByteArray, keyStream: IntArray, length: Int = chunk.size) {
+        for (i in 0 until length) {
+            chunk[i] = (chunk[i].toInt() xor keyStream[i and 0xFF]).toByte()
         }
     }
 
@@ -98,6 +109,17 @@ object Core {
         return if (totalRead == n) buffer else buffer.copyOf(totalRead)
     }
 
+    /** 复用同一个缓冲区读满数据，避免每个 32KB 块都分配新数组。 */
+    private fun InputStream.readFully(buffer: ByteArray): Int {
+        var totalRead = 0
+        while (totalRead < buffer.size) {
+            val read = this.read(buffer, totalRead, buffer.size - totalRead)
+            if (read == -1) break
+            totalRead += read
+        }
+        return totalRead
+    }
+
     @Suppress("GetInstance")
     fun dump(fileInputStream: InputStream, threadId: Int): NcmResult? {
         val header = fileInputStream.readNBytesCompat(8)
@@ -113,7 +135,8 @@ object Core {
             return null
         }
 
-        fileInputStream.skip(2)
+        // 用 readNBytesCompat 代替 skip：网络/ContentProvider 流可能只跳过部分字节
+        fileInputStream.readNBytesCompat(2)
         val rawKeyLength = fileInputStream.readIntLe()
         val rawKeyData = fileInputStream.readNBytesCompat(rawKeyLength)
 
@@ -158,17 +181,22 @@ object Core {
         }
         val jsonMetaData: MetaData = json.decodeFromString(jsonString)
 
-        fileInputStream.skip(9)
+        fileInputStream.readNBytesCompat(9)
         val imageSize = fileInputStream.readIntLe()
         val imageData = fileInputStream.readNBytesCompat(imageSize)
 
         val tempFile = File.createTempFile("ncm_${threadId}", ".${jsonMetaData.format.lowercase()}")
-        val audioData = tempFile.outputStream()
-        while (true) {
-            val chunk = fileInputStream.readNBytesCompat(0x8000)
-            decryptChunk(chunk, keyBox)
-            audioData.write(chunk)
-            if (chunk.size < 0x8000) break
+        val keyStream = buildKeyStream(keyBox)
+        // use{} 确保解码结束后关闭文件流；BufferedOutputStream + 复用缓冲区降低 I/O 与 GC 开销
+        BufferedOutputStream(tempFile.outputStream()).use { audioData ->
+            val buffer = ByteArray(0x8000)
+            while (true) {
+                val read = fileInputStream.readFully(buffer)
+                if (read <= 0) break
+                decryptChunk(buffer, keyStream, read)
+                audioData.write(buffer, 0, read)
+                if (read < buffer.size) break
+            }
         }
 
         val imgExt = when {
@@ -187,83 +215,63 @@ object Core {
         )
     }
 
-    fun embedCover(audioTempFile: File, coverData: ByteArray): File {
-        if (coverData.isEmpty()) {
-            return audioTempFile
-        }
-
+    /**
+     * 一次 read/write 同时写入封面和元数据。
+     * 原来封面、元数据各调用一次 AudioFileIO.read + write，整个音频文件会被完整重写两遍。
+     * 现在只在保存时调用一次，解码列表阶段不再做标签读写。
+     */
+    fun embedTags(
+        audioTempFile: File,
+        title: String,
+        artist: String,
+        album: String,
+        coverData: ByteArray,
+    ): File {
         try {
-            // 1. 判断图片 MIME 类型 (PNG / JPEG)
-            val mimeType = if (coverData.size >= 4 &&
-                coverData[0] == 0x89.toByte() &&
-                coverData[1] == 0x50.toByte() &&
-                coverData[2] == 0x4E.toByte() &&
-                coverData[3] == 0x47.toByte()
-            ) {
-                "image/png"
-            } else {
-                "image/jpeg"
-            }
-
             val audio = AudioFileIO.read(audioTempFile)
             val tag = audio.tag ?: audio.createDefaultTag()
 
-            // 3. 区分 FLAC 与其他格式 (MP3 等)，避开 ImageIO 解析图片宽高
-            if (tag is FlacTag) {
-                val pictureBlock = MetadataBlockDataPicture(
-                    coverData,
-                    PictureTypes.DEFAULT_ID,
-                    mimeType,
-                    "",
-                    0, 0, 0, 0 // 宽高和颜色深度填 0，避开 ImageIO
-                )
-                tag.setField(pictureBlock)
-            } else {
-                val artwork = StandardArtwork().apply {
-                    binaryData = coverData
-                    this.mimeType = mimeType
-                    pictureType = PictureTypes.DEFAULT_ID
+            if (coverData.isNotEmpty()) {
+                // 1. 判断图片 MIME 类型 (PNG / JPEG)
+                val mimeType = if (coverData.size >= 4 &&
+                    coverData[0] == 0x89.toByte() &&
+                    coverData[1] == 0x50.toByte() &&
+                    coverData[2] == 0x4E.toByte() &&
+                    coverData[3] == 0x47.toByte()
+                ) {
+                    "image/png"
+                } else {
+                    "image/jpeg"
                 }
-                tag.setField(artwork)
+
+                // 2. 区分 FLAC 与其他格式 (MP3 等)，避开 ImageIO 解析图片宽高
+                if (tag is FlacTag) {
+                    val pictureBlock = MetadataBlockDataPicture(
+                        coverData,
+                        PictureTypes.DEFAULT_ID,
+                        mimeType,
+                        "",
+                        0, 0, 0, 0 // 宽高和颜色深度填 0，避开 ImageIO
+                    )
+                    tag.setField(pictureBlock)
+                } else {
+                    val artwork = StandardArtwork().apply {
+                        binaryData = coverData
+                        this.mimeType = mimeType
+                        pictureType = PictureTypes.DEFAULT_ID
+                    }
+                    tag.setField(artwork)
+                }
             }
 
-            // 4. 写入并返回新字节
-            AudioFileIO.write(audio)
-            return audioTempFile
-        } catch (e: Exception) {
-            e.printStackTrace()
-            return audioTempFile
-        }
-    }
-
-    fun embedMetaData(audioTempFile: File, metaData: MetaData): File {
-        try {
-            val audio = AudioFileIO.read(audioTempFile)
-            val tag = audio.tag ?: audio.createDefaultTag()
-
-            tag.setField(FieldKey.TITLE, metaData.musicName)
-            tag.setField(FieldKey.ARTIST, artistsToString(metaData.artist))
-            tag.setField(FieldKey.ALBUM, metaData.album)
+            tag.setField(FieldKey.TITLE, title)
+            tag.setField(FieldKey.ARTIST, artist)
+            tag.setField(FieldKey.ALBUM, album)
 
             AudioFileIO.write(audio)
-            return audioTempFile
         } catch (e: Exception) {
             e.printStackTrace()
-            return audioTempFile
         }
-    }
-
-    fun dumpWithCover(fileInputStream: InputStream, threadId: Int): NcmResult? {
-        val ncmResult = dump(fileInputStream, threadId) ?: return null
-        val audioData = embedCover(ncmResult.audioData, ncmResult.coverData)
-
-        return NcmResult(
-            audioData = embedMetaData(audioData, ncmResult.metaData),
-            audioFormat = ncmResult.audioFormat,
-            metaData = ncmResult.metaData,
-            coverData = ncmResult.coverData,
-            coverFormat = ncmResult.coverFormat,
-            filename = ncmResult.filename
-        )
+        return audioTempFile
     }
 }

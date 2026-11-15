@@ -25,6 +25,8 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLaunche
 import io.github.vinceglb.filekit.dialogs.compose.rememberFilePickerLauncher
 import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import ncm_solver.shared.generated.resources.Res
 import ncm_solver.shared.generated.resources.font_kawaii
 import org.jetbrains.compose.resources.Font
@@ -59,51 +61,66 @@ fun Home(
         var showDialog by remember { mutableStateOf(false) }
         val selectedCount = viewModel.songs.count { it.isSelected }
         val scope = rememberCoroutineScope()
-        val pendingSong = remember { mutableListOf<SongUiState>() }
+        // 待保存的单曲。用状态保存并消费一次，避免列表里残留旧数据导致保存错文件
+        var pendingSong by remember { mutableStateOf<SongUiState?>(null) }
         val filePickerLauncher = rememberFilePickerLauncher(
             mode = FileKitMode.Multiple(),
             type = FileKitType.File(extension = "ncm"),
             onResult = {
                 files ->
-                viewModel.songs.clear()
+                // 用户取消选择时 files 为 null，此时不能清空已有列表
                 if (!files.isNullOrEmpty()) {
+                    viewModel.songs.clear()
                     viewModel.isLoading = true
                     viewModel.loaded = 0
                     viewModel.all = files.size
                     scope.launch {
-                        val results = files.chunked(viewModel.threadCount).flatMap { chunk ->
-                            chunk.map { file ->
+                        try {
+                            // 用信号量保持固定并发：任一文件完成就立即补位，
+                            // 不再像 chunked 那样等一批里最慢的文件结束后才开始下一批
+                            val semaphore = Semaphore(viewModel.threadCount.coerceAtLeast(1))
+                            val results = files.withIndex().map { (index, file) ->
                                 async(Dispatchers.IO) {
-                                    val inputStream = file.toInputStream()
-                                    var result: NcmResult? = null
-                                    if (inputStream != null) {
-                                        result = Core.dumpWithCover(inputStream, viewModel.loaded)
-//                                        val result = Core.dumpWithCover(file.readBytes())
-                                        viewModel.loaded += 1
+                                    semaphore.withPermit {
+                                        val result = try {
+                                            // use{} 保证输入流关闭，批量处理时不会泄漏文件句柄
+                                            // 这里只解密音频；封面/标签在保存时再写入，列表出现更快
+                                            file.toInputStream()?.use { Core.dump(it, index) }
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            // 损坏或非 NCM 文件只返回 null，不让整个批次崩溃
+                                            null
+                                        }
+                                        // 进度状态只在主线程修改，避免多线程自增丢失
+                                        withContext(Dispatchers.Main.immediate) {
+                                            viewModel.loaded += 1
+                                        }
+                                        result
                                     }
-                                    result
                                 }
                             }.awaitAll()
-                        }
-                        for (result in results) {
-                            viewModel.songs.add(
+                            for (result in results) {
                                 if (result != null) {
-                                    SongUiState(
-                                        id = result.metaData.musicId,
-                                        title = result.metaData.musicName,
-                                        artist = artistsToString(result.metaData.artist),
-                                        format = result.audioFormat,
-                                        sizeStr = showSize(result.audioData.length()),
-                                        audioTempFile = result.audioData,
-                                        coverBytes = result.coverData
+                                    viewModel.songs.add(
+                                        SongUiState(
+                                            id = result.metaData.musicId,
+                                            title = result.metaData.musicName,
+                                            artist = artistsToString(result.metaData.artist),
+                                            album = result.metaData.album,
+                                            format = result.audioFormat,
+                                            sizeStr = showSize(result.audioData.length()),
+                                            audioTempFile = result.audioData,
+                                            coverBytes = result.coverData
+                                        )
                                     )
                                 } else {
                                     showDialog = true
-                                    continue
                                 }
-                            )
+                            }
+                        } finally {
+                            viewModel.isLoading = false
                         }
-                        viewModel.isLoading = false
                     }
                 }
             }
@@ -113,11 +130,24 @@ fun Home(
             dialogSettings = FileKitDialogSettings.createDefault(),
             onResult = {
                 file ->
-                file?.let {
-                    copyFile(
-                        src = pendingSong[0].audioTempFile,
-                        dst = it
-                    )
+                val song = pendingSong
+                pendingSong = null
+                if (file != null && song != null) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                // 解码阶段没有写标签，保存前补上（覆盖 + 标题/歌手/专辑）
+                                Core.embedTags(
+                                    audioTempFile = song.audioTempFile,
+                                    title = song.title,
+                                    artist = song.artist,
+                                    album = song.album,
+                                    coverData = song.coverBytes
+                                )
+                                copyFile(song.audioTempFile, file)
+                            }.onFailure { it.printStackTrace() }
+                        }
+                    }
                 }
             }
         )
@@ -125,16 +155,38 @@ fun Home(
         val dictionaryPicker = rememberDirectoryPickerLauncher(
             dialogSettings = FileKitDialogSettings.createDefault(),
             onResult = { directory ->
-                scope.launch {
-                    withContext(Dispatchers.IO) {
-                        viewModel.songs.forEach { songUiState ->
-                            if (songUiState.isSelected) {
-                                val fileName = viewModel.cleanFileName(
-                                    "${songUiState.artist} - ${songUiState.title}.${songUiState.format}"
-                                )
-                                // ✅ 使用 PlatformFile(parent, childName) 构造子文件
-                                val targetFile = directory?.let { PlatformFile(it, fileName) }
-                                targetFile?.let { copyFile(songUiState.audioTempFile, it) }
+                if (directory != null) {
+                    val selected = viewModel.songs.filter { it.isSelected }
+                    if (selected.isNotEmpty()) {
+                        viewModel.isSaving = true
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    val semaphore = Semaphore(viewModel.threadCount.coerceAtLeast(1))
+                                    selected.map { songUiState ->
+                                        async {
+                                            semaphore.withPermit {
+                                                val fileName = viewModel.cleanFileName(
+                                                    "${songUiState.artist} - ${songUiState.title}.${songUiState.format}"
+                                                )
+                                                val targetFile = PlatformFile(directory, fileName)
+                                                runCatching {
+                                                    // 先写入封面/标签，再复制到目标目录
+                                                    Core.embedTags(
+                                                        audioTempFile = songUiState.audioTempFile,
+                                                        title = songUiState.title,
+                                                        artist = songUiState.artist,
+                                                        album = songUiState.album,
+                                                        coverData = songUiState.coverBytes
+                                                    )
+                                                    copyFile(songUiState.audioTempFile, targetFile)
+                                                }.onFailure { it.printStackTrace() }
+                                            }
+                                        }
+                                    }.awaitAll()
+                                }
+                            } finally {
+                                viewModel.isSaving = false
                             }
                         }
                     }
@@ -148,7 +200,19 @@ fun Home(
             },
             // 2. 右下角悬浮按钮（仅在未选择任何歌曲时显示）
             floatingActionButton = {
-                if (selectedCount == 0) {
+                if (viewModel.isSaving) {
+                    FloatingActionButton(
+                        onClick = {},
+                        containerColor = MainPurple,
+                        contentColor = Color.White
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                    }
+                } else if (selectedCount == 0) {
                     FloatingActionButton(
                         onClick = {
                             filePickerLauncher.launch()
@@ -213,17 +277,13 @@ fun Home(
                                         viewModel.toggleSelect(viewModel.songs[index].id)
                                     },
                                     onSave = {
-                                        scope.launch {
-                                            val index = viewModel.songs.indexOfFirst { it.id == viewModel.songs[index].id }
-                                            if (index != -1) {
-                                                pendingSong.add(viewModel.songs[index])
-                                                fileSaver.launch(
-                                                    suggestedName = "${viewModel.songs[index].artist} - ${viewModel.songs[index].title}",
-                                                    defaultExtension = viewModel.songs[index].format,
-                                                    allowedExtensions = setOf(viewModel.songs[index].format)
-                                                )
-                                            }
-                                        }
+                                        val song = viewModel.songs[index]
+                                        pendingSong = song
+                                        fileSaver.launch(
+                                            suggestedName = "${song.artist} - ${song.title}",
+                                            defaultExtension = song.format,
+                                            allowedExtensions = setOf(song.format)
+                                        )
                                     },
                                     modifier = Modifier.padding(8.dp, 8.dp)
                                 )

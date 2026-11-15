@@ -19,6 +19,31 @@ options:
     - Hot reload: `./gradlew :desktopApp:hotRun --auto`
     - Standard run: `./gradlew :desktopApp:run`
 
+### Android 发布构建
+
+签名信息不再硬编码在构建脚本中。在项目根目录创建 `keystore.properties`（已在 `.gitignore` 中，参考
+`keystore.properties.example`），或在 CI 中设置 `NCM_KEYSTORE`、`NCM_STORE_PASSWORD`、`NCM_KEY_ALIAS`、
+`NCM_KEY_PASSWORD` 环境变量：
+
+```properties
+storeFile=NCM-Solver.jks
+storePassword=your-store-password
+keyAlias=ncmsolver
+keyPassword=your-key-password
+```
+
+然后执行：
+
+- APK: `./gradlew :androidApp:assembleRelease`
+- AAB: `./gradlew :androidApp:bundleRelease`
+
+未提供签名配置时，release 构建会回退到 debug 签名并输出警告，产物只能用于本地验证，不能发布。
+
+桌面安装包：
+
+- EXE: `./gradlew :desktopApp:packageExe`
+- MSI: `./gradlew :desktopApp:packageMsi`
+
 ---
 
 Learn more
