@@ -13,6 +13,8 @@ dependencies {
     implementation(libs.kotlinx.coroutinesSwing)
     // UiViewModel 继承自 androidx.lifecycle.ViewModel，桌面模块需要显式依赖
     implementation(libs.androidx.lifecycle.viewmodelCompose)
+    // 拖拽落盘的文件名/构造 PlatformFile 需要 FileKit 的公共 API
+    implementation(libs.filekit.core)
     implementation(libs.androidx.lifecycle.runtimeCompose)
 
     implementation(libs.compose.uiToolingPreview)

@@ -25,23 +25,14 @@ object ArtistSerializer : JsonTransformingSerializer<List<List<String>>>(
         }
 }
 
-object IdSerializer : JsonTransformingSerializer<String>(
-    String.serializer(),
-) {
-    override fun transformDeserialize(element: JsonElement): JsonElement {
-        return JsonPrimitive(element.jsonPrimitive.content)
-    }
-}
-
+// 非关键字段都给默认值：个别 NCM 缺字段时只影响对应显示，不会让整个文件解码失败
 @Serializable
 data class MetaData(
-    val album: String,
-    val alias: List<String>,
+    val album: String = "",
+    val alias: List<String> = emptyList(),
     @Serializable(with = ArtistSerializer::class)
-    val artist: List<List<String>>,
+    val artist: List<List<String>> = emptyList(),
     val format: String,
-    @Serializable(with = IdSerializer::class)
-    val musicId: String,
     val musicName: String,
 )
 
