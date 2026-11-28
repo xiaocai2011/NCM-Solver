@@ -16,6 +16,10 @@ dependencies {
     // 拖拽落盘的文件名/构造 PlatformFile 需要 FileKit 的公共 API
     implementation(libs.filekit.core)
     implementation(libs.androidx.lifecycle.runtimeCompose)
+    // 自绘窗口顶栏（最小化/最大化/关闭按钮）直接用了 material3 组件
+    implementation(libs.compose.material3)
+    // 自绘标题栏的窗口按钮图标（Remove/CropSquare/FilterNone/Close）
+    implementation(compose.materialIconsExtended)
 
     implementation(libs.compose.uiToolingPreview)
     implementation(libs.compose.components.resources)

@@ -24,3 +24,4 @@ node_modules/
 keystore.properties
 desktopApp/config.json
 /config.json
+.zcode/

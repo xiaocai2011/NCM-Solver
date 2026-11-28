@@ -52,10 +52,18 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 fun App(
     viewModel: UiViewModel = viewModel()
 ) {
-    NcmTheme {
+    NcmTheme(viewModel.dynamicPrimary) {
         when (viewModel.page) {
             Page.HOME -> Home(viewModel)
             Page.SETTINGS -> Settings(viewModel)
+        }
+        // 解码进行中弹出模态进度窗（文字+进度条），完成后自动消失
+        if (viewModel.isLoading) {
+            DecodeProgressDialog(
+                loaded = viewModel.loaded,
+                all = viewModel.all,
+                progress = viewModel.decodeProgress
+            )
         }
     }
 }
@@ -110,7 +118,11 @@ fun Home(
 
     Scaffold(
         topBar = {
-            TopBar(viewModel)
+            Column {
+                TopBar(viewModel)
+                // 解码/保存等耗时任务的进度条，无任务时不占空间
+                WorkProgressBar(viewModel)
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         // 右下角悬浮按钮（仅在未选择任何歌曲时显示）

@@ -48,6 +48,8 @@ kotlin {
             implementation(libs.androidx.lifecycle.viewmodelCompose)
             implementation(libs.androidx.lifecycle.runtimeCompose)
             implementation(libs.kotlinx.serialization.json)
+            // 莫奈（Material You）取色：从封面主色按 HCT 色调调色板派生整套主题
+            implementation(libs.material.kolor)
             implementation(compose.materialIconsExtended)
             implementation(libs.okio)
             implementation(libs.filekit.dialogs)
