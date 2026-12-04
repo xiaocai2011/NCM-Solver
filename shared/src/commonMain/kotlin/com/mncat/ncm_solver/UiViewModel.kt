@@ -57,11 +57,13 @@ class UiViewModel: ViewModel() {
     var decodedBytes by mutableLongStateOf(0L)
     var decodeTotalBytes by mutableLongStateOf(0L)
 
-    // 封面动态取色：本批第一张成功解码的封面主色（null = 用默认主题色）
-    var dynamicPrimary by mutableStateOf<Color?>(null)
-    // 每个批次只发起一次取色；取色失败时复位允许下一张封面重试
-    private var colorExtractionStarted = false
-    private var colorBatchId = 0
+    // 主题色：只消费系统壁纸主色（null = 用默认主题色）
+    var wallpaperPrimary by mutableStateOf<Color?>(null)
+    // 最近一次壁纸取色是否进行中（设置页据此显示“取色中…”）
+    var wallpaperColorLoading by mutableStateOf(false)
+    private var wallpaperColorJob: Job? = null
+    // 请求序号：只有最新一次请求允许写回结果，避免旧结果覆盖新结果
+    private var wallpaperColorRequestId = 0
 
     var isSaving by mutableStateOf(false)
     // 批量保存进度（按首计数）
@@ -80,6 +82,8 @@ class UiViewModel: ViewModel() {
     init {
         // 上次会话可能因进程被杀等留下临时文件，启动时统一清理
         runCatching { Core.cleanStaleTempFiles() }
+        // 启动即异步读取壁纸主色；失败会回退默认紫，不阻塞界面
+        refreshWallpaperColor()
     }
 
     override fun onCleared() {
@@ -136,10 +140,7 @@ class UiViewModel: ViewModel() {
             loaded = 0
             all = files.size
             failedFiles = emptyList()
-            // 新批次重新取色：由本批第一张带封面的歌决定主题色
-            dynamicPrimary = null
-            colorExtractionStarted = false
-            colorBatchId += 1
+            // 解码/换批次不再触碰主题色：主题色只来自系统壁纸
             // 字节级进度：先统计文件总大小；拿不到大小时进度条退化为不定进度
             decodedBytes = 0
             decodeTotalBytes = withContext(Dispatchers.IO) {
@@ -190,14 +191,6 @@ class UiViewModel: ViewModel() {
                                             coverBytes = result.coverData
                                         )
                                     )
-                                    // 批次第一张带封面的歌决定本批主题色
-                                    if (dynamicPrimary == null &&
-                                        !colorExtractionStarted &&
-                                        result.coverData.isNotEmpty()
-                                    ) {
-                                        colorExtractionStarted = true
-                                        extractDynamicPrimary(result.coverData)
-                                    }
                                 } else {
                                     failedFiles += file.name
                                 }
@@ -304,26 +297,27 @@ class UiViewModel: ViewModel() {
     }
 
     /**
-     * 后台解码一张小尺寸封面并提取主色。取色结果只服务最新批次，
-     * 期间换了批次或已有颜色则丢弃；取色失败时允许下一张封面重试。
+     * 重新读取系统壁纸并提取主题色。
+     * 取消上一次未完成的取色，只有最新一次请求可以写回结果；
+     * 读取/解码失败一律回退 null（界面用默认紫），不向调用方抛异常。
      */
-    private fun extractDynamicPrimary(coverBytes: ByteArray) {
-        val batchId = colorBatchId
-        viewModelScope.launch {
-            val color = withContext(Dispatchers.Default) {
-                runCatching {
-                    coverBytes.decodeCoverBitmap(EXTRACT_SAMPLE_PX)?.extractDominantColor()
-                }.getOrNull()
+    fun refreshWallpaperColor() {
+        // 快速连续触发（启动、窗口获得焦点、设置页按钮）时只保留最后一次
+        wallpaperColorJob?.cancel()
+        val requestId = ++wallpaperColorRequestId
+        wallpaperColorLoading = true
+        wallpaperColorJob = viewModelScope.launch {
+            val color = try {
+                extractWallpaperPrimaryColor()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-            withContext(Dispatchers.Main.immediate) {
-                if (batchId == colorBatchId && dynamicPrimary == null) {
-                    if (color != null) {
-                        dynamicPrimary = color
-                    } else {
-                        colorExtractionStarted = false
-                    }
-                }
-            }
+            // 期间又发起了新请求时，旧结果直接丢弃
+            if (requestId != wallpaperColorRequestId) return@launch
+            wallpaperPrimary = color
+            wallpaperColorLoading = false
         }
     }
 
@@ -337,9 +331,6 @@ private fun newSongId(): String = java.util.UUID.randomUUID().toString()
 
 /** 字节级解码进度刷新间隔（毫秒）：足够流畅又不至于高频重组界面 */
 private const val PROGRESS_REFRESH_MS = 100L
-
-/** 动态取色用的封面采样尺寸（px）：足够小使取色近乎零开销，又保留主色细节 */
-private const val EXTRACT_SAMPLE_PX = 48
 
 fun cleanFileName(input: String): String {
     // 将所有不合法的路径/文件名字符替换为下划线 "_"

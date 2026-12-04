@@ -52,7 +52,7 @@ import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher
 fun App(
     viewModel: UiViewModel = viewModel()
 ) {
-    NcmTheme(viewModel.dynamicPrimary) {
+    NcmTheme(viewModel.wallpaperPrimary) {
         when (viewModel.page) {
             Page.HOME -> Home(viewModel)
             Page.SETTINGS -> Settings(viewModel)

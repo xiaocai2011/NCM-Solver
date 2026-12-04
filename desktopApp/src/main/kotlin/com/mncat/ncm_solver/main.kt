@@ -69,10 +69,16 @@ import java.awt.Rectangle
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
+import java.awt.event.WindowAdapter
+import java.awt.event.WindowEvent
 import java.io.File
 import java.net.URI
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 import kotlin.math.roundToInt
+
+/** 窗口重新获得焦点后等待多久再刷新壁纸色（毫秒）：快速切窗只取最后一次。 */
+private const val FOCUS_REFRESH_DEBOUNCE_MS = 350
 
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
@@ -93,6 +99,24 @@ fun main() {
             resizable = true,
         ) {
             val viewModel = remember { UiViewModel() }
+            // 窗口重新获得焦点时重读壁纸：在系统里换了壁纸，切回应用即可同步。
+            // 350ms 防抖：快速 Alt-Tab 只在最后一次聚焦后取色一次，避免重复解码。
+            DisposableEffect(window, viewModel) {
+                val focusRefreshTimer = Timer(FOCUS_REFRESH_DEBOUNCE_MS) {
+                    viewModel.refreshWallpaperColor()
+                }.apply { isRepeats = false }
+                val listener = object : WindowAdapter() {
+                    override fun windowGainedFocus(e: WindowEvent?) {
+                        // 350ms 内再次获得焦点会重新计时
+                        focusRefreshTimer.restart()
+                    }
+                }
+                window.addWindowFocusListener(listener)
+                onDispose {
+                    focusRefreshTimer.stop()
+                    window.removeWindowFocusListener(listener)
+                }
+            }
             val maximized = windowState.placement == WindowPlacement.Maximized
             val windowShape = if (maximized) RectangleShape
             else RoundedCornerShape(WindowChrome.WindowRadius)
@@ -122,7 +146,7 @@ fun main() {
                             .fillMaxSize()
                             .shadow(elevation = 16.dp, shape = windowShape, clip = false)
                             .clip(windowShape)
-                            .background(ncmColorScheme(viewModel.dynamicPrimary).surface)
+                            .background(ncmColorScheme(viewModel.wallpaperPrimary).surface)
                     ) {
                         App(viewModel)
                     }
